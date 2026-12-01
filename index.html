@@ -726,7 +726,7 @@ function renderGate(){
   else if(S.gate==="setup")g.innerHTML='<h2>Setup needed</h2><p>This page is not connected to a database yet. Open <code>index.html</code>, find <code>firebaseConfig</code> near the top of the script, and replace each <code>PASTE_HERE</code> with the values from your Firebase project. The README lists every step.</p>';
   else if(S.gate==="signin")g.innerHTML='<h2>Sign in to the lab tracker</h2><p class="sub">Use your university email address. First visit? Choose Create account.</p>'
     +'<div class="seg" role="group" aria-label="Sign in or create account"><button type="button" data-act="gate-mode" data-m="in" aria-pressed="true">Sign in</button><button type="button" data-act="gate-mode" data-m="up" aria-pressed="false">Create account</button></div>'
-    +'<form id="authForm" novalidate><label>Email<input id="aEmail" type="email" autocomplete="username" placeholder="name@email.sc.edu" required></label>'
+    +'<form id="authForm" novalidate><label>Email<input id="aEmail" type="email" autocomplete="username" placeholder="name@sc.edu or name@email.sc.edu" required></label>'
     +'<label>Password<input id="aPass" type="password" autocomplete="current-password" required></label>'
     +'<p class="sub" id="aHint" hidden>Use at least 8 characters, and not your university password. You will get an email asking you to confirm the address.</p>'
     +'<div class="err" id="gMsg" role="alert"></div>'
@@ -884,7 +884,7 @@ const AUTH_MSG={
   "auth/email-already-in-use":"An account already exists for this address. Choose Sign in, or select Forgot password.",
   "auth/weak-password":"Choose a longer password, at least 8 characters.",
   "auth/password-does-not-meet-requirements":"That password does not meet the lab\u2019s password rules. Try a longer one with mixed characters.",
-  "auth/invalid-email":"Enter a complete email address, such as name@email.sc.edu.",
+  "auth/invalid-email":"Enter a complete email address, such as name@sc.edu.",
   "auth/missing-password":"Enter your password.",
   "auth/too-many-requests":"Too many attempts. Wait a few minutes, then try again.",
   "auth/network-request-failed":"The sign-in service cannot be reached. Check your internet connection and try again.",
