@@ -454,16 +454,17 @@ import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWith
 import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
 
 /* ======================================================================
-   STEP 1 OF SETUP: paste your Firebase configuration between these lines.
-   Firebase console > Project settings > Your apps > SDK setup and configuration.
+   Firebase configuration for the project "iris-lab-usc".
+   These values identify the project; access is controlled by the Firestore rule.
    ====================================================================== */
 const firebaseConfig = {
-  apiKey: "PASTE_HERE",
-  authDomain: "PASTE_HERE",
-  projectId: "PASTE_HERE",
-  storageBucket: "PASTE_HERE",
-  messagingSenderId: "PASTE_HERE",
-  appId: "PASTE_HERE"
+  apiKey: "AIzaSyAHpFZ32_MCIkm5ETFWNunD-gjpGPDi9cU",
+  authDomain: "iris-lab-usc.firebaseapp.com",
+  projectId: "iris-lab-usc",
+  storageBucket: "iris-lab-usc.firebasestorage.app",
+  messagingSenderId: "967081063399",
+  appId: "1:967081063399:web:c3acdf9d7cc2338963c342",
+  measurementId: "G-YDMS3GJD9E"
 };
 /* Name shown to people who are not on the access list. */
 const LAB_CONTACT = "Dr. Rahman";
