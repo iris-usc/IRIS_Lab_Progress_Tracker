@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IRIS Lab Manuscript Pipeline</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a crisp white masthead closed by a four-colour stage stripe, a dial that reads the
+   lab's average pipeline position, per-student progress cards, a deadline runway, then operating views (pipeline rows with a 10-step track, or a board). */
+:root{
+  --bg:#F4F6F9; --surface:#FFFFFF; --sunk:#EDF0F5; --ink:#0F172A; --muted:#566074; --line:#DEE3EB;
+  --accent:#0072B2; --accent-solid:#0F172A; --on-accent:#FFFFFF;
+  /* Okabe-Ito colorblind-safe palette: purple, sky blue, blue and green mark the stage groups;
+     its orange and vermillion are reserved for deadlines and warnings */
+  --p-develop:#CC79A7; --p-write:#56B4E9; --p-review:#0072B2; --p-done:#009E73;
+  --track:#E4E8EF; --warn:#E69F00; --warn-bg:#FDF4DC; --crit:#D55E00; --crit-bg:#FBE9DD; --hold:#566074;
+  --font-display:"Big Shoulders Display","Arial Narrow","Helvetica Neue",sans-serif;
+  --font-body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+  color-scheme:dark;
+  --bg:#0B1220; --surface:#131B2C; --sunk:#1B2539; --ink:#EAF0F8; --muted:#9BA8BE; --line:#28344C;
+  --accent:#56B4E9; --accent-solid:#EAF0F8; --on-accent:#0B1220;
+  --p-develop:#CC79A7; --p-write:#4BA6DA; --p-review:#0072B2; --p-done:#009E73;
+  --track:#25314A; --warn:#E69F00; --warn-bg:#3A2E10; --crit:#E8743B; --crit-bg:#3A1E10; --hold:#9BA8BE;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0B1220; --surface:#131B2C; --sunk:#1B2539; --ink:#EAF0F8; --muted:#9BA8BE; --line:#28344C;
+  --accent:#56B4E9; --accent-solid:#EAF0F8; --on-accent:#0B1220;
+  --p-develop:#CC79A7; --p-write:#4BA6DA; --p-review:#0072B2; --p-done:#009E73;
+  --track:#25314A; --warn:#E69F00; --warn-bg:#3A2E10; --crit:#E8743B; --crit-bg:#3A1E10; --hold:#9BA8BE;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{margin:0;text-wrap:balance}
+.num{font-family:var(--font-display);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:.01em}
+.eyebrow{font-family:var(--font-display);font-weight:700;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+
+/* Masthead */
+.mast{background:var(--surface);color:var(--ink)}
+.stripe{display:grid;grid-template-columns:3fr 2fr 3fr 2fr;gap:2px;height:5px;background:var(--surface)}
+.stripe i{display:block}
+.mast-in{max-width:1280px;margin:0 auto;padding:22px 24px 18px;display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-end;justify-content:space-between}
+.mast h1{font-family:var(--font-display);font-weight:800;font-size:clamp(34px,5vw,54px);line-height:.95;letter-spacing:.01em;text-transform:uppercase;margin-top:4px}
+.mast-side{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+.live{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.live i{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.live.on i{background:var(--p-done)}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;font-weight:600;font-size:14px}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-accent)}
+.btn.primary:hover{opacity:.86}
+.mast .btn{padding:10px 18px;font-size:15px}
+.btn.ghost{background:transparent}
+.btn.danger{border-color:var(--crit)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+
+main{max-width:1280px;margin:0 auto;padding:20px 24px 56px;display:flex;flex-direction:column;gap:18px}
+.card{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px}
+.card h2{font-family:var(--font-display);font-weight:700;font-size:20px;letter-spacing:.06em;text-transform:uppercase}
+.card .sub{color:var(--muted);font-size:13px;margin-top:2px}
+.note{border-radius:var(--r);padding:10px 14px;font-size:14px;background:var(--sunk);display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.note.warn{background:var(--warn-bg);color:var(--ink);border:1.5px solid var(--warn)}
+.note[hidden]{display:none}
+
+/* Overview */
+.overview{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:18px}
+.gauge-card{display:flex;flex-direction:column}
+.gauge{width:100%;max-width:300px;margin:8px auto 0;display:block}
+.gauge .needle{transform-origin:130px 135px;transform:rotate(var(--to,0deg))}
+.gauge .needle.swing{animation:swing .9s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes swing{from{transform:rotate(var(--from,0deg))}to{transform:rotate(var(--to,0deg))}}
+@media (prefers-reduced-motion:reduce){.gauge .needle.swing{animation:none}}
+.gauge text{font-family:var(--font-display);font-weight:700;font-size:11px;letter-spacing:.1em;fill:var(--muted)}
+.readout{text-align:center;margin-top:2px}
+.readout .num{font-size:64px;line-height:1}
+.readout .num small{font-size:28px;margin-left:2px;color:var(--muted)}
+.readout p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.readout p b{color:var(--ink);font-weight:600}
+
+.phases{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;margin-top:14px}
+.phases div{font-family:var(--font-display);font-weight:700;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);border-top:4px solid var(--c);padding-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scrollx{overflow-x:auto}
+.dist{min-width:660px}
+.dist-card{display:flex;flex-direction:column}
+.dist-card .scrollx{margin-top:auto}
+.cols{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;margin-top:6px}
+.col{display:flex;flex-direction:column;align-items:center;gap:6px}
+.stack{display:flex;flex-direction:column-reverse;align-items:center;gap:3px;min-height:84px;width:100%;justify-content:flex-start;background:linear-gradient(var(--sunk),var(--sunk)) bottom/100% 2px no-repeat;padding-bottom:6px}
+.dot{width:22px;height:22px;border-radius:6px;border:0;padding:0;background:var(--c);flex:none}
+.dot.hold{background:transparent;box-shadow:inset 0 0 0 2px var(--c)}
+.dot:hover,.dot:focus-visible{transform:scale(1.2)}
+.col .num{font-size:24px;line-height:1}
+.col .num.zero{color:var(--line)}
+.col span{font-size:12px;color:var(--muted);text-align:center;line-height:1.2;min-height:29px}
+
+/* Stats */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.stat{padding:14px 18px;display:flex;align-items:baseline;gap:12px}
+.stat .num{font-size:40px;line-height:1}
+.stat span{font-size:13px;color:var(--muted);line-height:1.25}
+.stat.att .num{color:var(--crit)}
+
+/* Leads and deadlines */
+.duo{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px}
+.lead-axis{display:grid;grid-template-columns:150px minmax(0,1fr) 84px;gap:12px;margin-top:12px}
+.lead-axis .phases{margin:0;grid-column:2}
+.lead{display:grid;grid-template-columns:150px minmax(0,1fr) 84px;gap:12px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.lead:first-of-type{border-top:0}
+.lead-name{border:0;background:none;padding:2px 0;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lead-name:hover{color:var(--accent);text-decoration:underline}
+.strip{position:relative;height:30px;background:
+  linear-gradient(var(--track),var(--track)) center/100% 3px no-repeat}
+.strip .tick{position:absolute;top:50%;width:1px;height:9px;margin-top:-4.5px;background:var(--line)}
+.strip .pd{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:0;padding:0;background:var(--c);box-shadow:0 0 0 2px var(--surface)}
+.strip .pd.hold{background:var(--surface);box-shadow:inset 0 0 0 3px var(--c),0 0 0 2px var(--surface)}
+.lead-n{font-size:13px;color:var(--muted);text-align:right;white-space:nowrap}
+.lead-n b{font-family:var(--font-display);font-size:20px;color:var(--ink);font-weight:700;margin-right:3px}
+.dl{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:0 28px}
+.dl li{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+
+.dl .date{font-family:var(--font-display);font-weight:700;font-size:18px;text-transform:uppercase;letter-spacing:.04em}
+.dl button.t{border:0;background:none;padding:0;text-align:left;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.dl button.t:hover{color:var(--accent);text-decoration:underline}
+.dl small{display:block;color:var(--muted);font-size:12px}
+.empty{color:var(--muted);font-size:14px;padding:14px 0 4px}
+
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;background:var(--sunk);white-space:nowrap}
+.pill.warn{background:var(--warn-bg);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--warn)}
+.pill.warn svg{color:var(--warn)}
+.pill.crit svg{color:var(--crit)}
+.pill.hold{color:var(--hold);box-shadow:inset 0 0 0 1px var(--hold);background:transparent}
+.pill.ex{box-shadow:inset 0 0 0 1px var(--line);background:transparent;color:var(--muted)}
+
+/* People */
+.block{display:flex;flex-direction:column;gap:12px}
+.block-head h2{font-family:var(--font-display);font-weight:700;font-size:20px;letter-spacing:.06em;text-transform:uppercase}
+.block-head .sub{color:var(--muted);font-size:13px;margin-top:2px}
+.people{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}
+.person.sel{outline:2px solid var(--accent);outline-offset:-1px}
+.person .lead-name{font-family:var(--font-display);font-weight:800;font-size:26px;letter-spacing:.03em;text-transform:uppercase;line-height:1.05;max-width:100%}
+.pnums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0}
+.pnums .num{font-size:38px;line-height:1;display:block}
+.pnums .num.zero{color:var(--muted);opacity:.45}
+.pnums small{font-size:12px;color:var(--muted)}
+.cheer{margin:10px 0 0;font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center}
+.cheer svg{color:var(--p-done);flex:none}
+.plist{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.plist button.t{border:0;background:none;padding:0;text-align:left;font-weight:600;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.plist button.t:hover{color:var(--accent);text-decoration:underline}
+.pstat{display:flex;align-items:center;gap:10px;margin-top:5px;font-size:12px;color:var(--muted)}
+.pstat b{color:var(--ink);font-weight:600}
+.meter{display:flex;gap:2px;flex:0 0 118px}
+.meter i{flex:1;height:8px;border-radius:2px;background:var(--track)}
+
+/* Deadline runway */
+.runway{display:grid;grid-template-columns:46px minmax(0,1fr);gap:4px 10px;margin-top:14px;align-items:center}
+.lane-l{font-family:var(--font-display);font-weight:700;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.lane{position:relative;height:26px;margin:0 9px;background:linear-gradient(var(--track),var(--track)) center/100% 3px no-repeat}
+.mk{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;padding:0;border:0;background:none}
+.mk::before{content:"";position:absolute;inset:0;box-shadow:0 0 0 2px var(--surface)}
+.mk.soft::before{border-radius:50%;border:3.5px solid var(--ink);background:var(--surface)}
+.mk.hard::before{inset:2px;transform:rotate(45deg);background:var(--ink);border-radius:2px}
+.mk.soft.past::before{border-color:var(--warn)}
+.mk.hard.past::before{background:var(--crit)}
+.mk:hover::before,.mk:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
+.axis{position:relative;height:18px;margin:0 9px;grid-column:2;font-size:11px;color:var(--muted)}
+.axis span{position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}
+.axis span:first-child{transform:none}
+.axis span:last-child{transform:translateX(-100%)}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted);margin-top:8px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key .mk{position:relative;top:auto;margin:0;pointer-events:none}
+.pill.crit{background:var(--crit-bg);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--crit)}
+.pill.solid{background:var(--ink);color:var(--bg)}
+
+/* Sign-in gate */
+body.gated [data-dash]{display:none!important}
+body.gated .mast [data-act="add"],body.gated .mast [data-act="jump"]{display:none}
+.gate{max-width:480px;width:100%;margin:28px auto;display:flex;flex-direction:column;gap:14px}
+.gate h2{font-size:28px;font-weight:800}
+.gate p{margin:0}
+.gate form{display:flex;flex-direction:column;gap:14px}
+.gate .seg{align-self:flex-start}
+.gate .row2{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.gate .gok{font-size:13px;font-weight:600;min-height:18px}
+.gate code{background:var(--sunk);padding:1px 5px;border-radius:4px;font-size:13px}
+.acct{display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.acct b{color:var(--ink);font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Toolbar */
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:space-between}
+.bar-l,.bar-r{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:7px 14px;font-weight:600;font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600}
+.chip[aria-pressed="true"]{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-accent)}
+.field{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px;font-size:14px;min-width:0}
+#q{width:190px}
+
+/* Pipeline rows */
+.rows{display:flex;flex-direction:column;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(250px,1.2fr) 250px auto;gap:16px 20px;align-items:center;padding:14px 18px;border-left:5px solid var(--c)}
+.row.hold{opacity:.72}
+.row h3{font-size:16px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.row h3 a{color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.meta{font-size:13px;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.meta b{color:var(--ink);font-weight:600}
+.next{font-size:13px;margin-top:5px;overflow-wrap:anywhere}
+.next em{font-style:normal;color:var(--muted)}
+.steps{display:flex;align-items:center}
+.step{appearance:none;border:0;background:none;padding:0;flex:1;height:30px;position:relative;display:grid;place-items:center}
+.step::before{content:"";position:absolute;left:-50%;right:50%;top:50%;height:3px;margin-top:-1.5px;background:var(--track)}
+.step:first-child::before{display:none}
+.step.on::before{background:var(--c)}
+.step i{position:relative;z-index:1;width:12px;height:12px;border-radius:50%;background:var(--track);box-shadow:0 0 0 2px var(--surface);transition:transform .12s}
+.step.on i{background:var(--c)}
+.step.cur i{width:16px;height:16px;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--c)}
+.step:not(:disabled):hover i{transform:scale(1.3)}
+.step:disabled{cursor:default}
+.steps-cap{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));font-size:11px;color:var(--muted);margin-top:1px}
+.steps-cap span{text-align:center;white-space:nowrap;display:flex;justify-content:center}
+.state{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.state .sname{font-family:var(--font-display);font-weight:700;font-size:19px;letter-spacing:.05em;text-transform:uppercase;line-height:1.05}
+.state small{font-size:12px;color:var(--muted)}
+.icon-btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;height:36px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;font-weight:600;font-size:13px}
+.state .sl{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block}
+.status-sel{font-family:var(--font-display);font-weight:700;font-size:15px;letter-spacing:.03em;text-transform:uppercase;border:2px solid var(--c);border-radius:8px;background:var(--surface);padding:6px 8px;width:100%;max-width:260px;cursor:pointer}
+.status-sel option{font-family:var(--font-body);text-transform:none;letter-spacing:0;font-weight:400;font-size:15px}
+.adv{border:0;background:none;color:var(--accent);font-weight:600;font-size:13px;padding:2px 0;text-align:left}
+.adv:hover{text-decoration:underline}
+.note.help{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent-solid)}
+.note.help ol{margin:4px 0 0;padding-left:20px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);z-index:60;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 14px;font-size:14px;display:flex;gap:14px;align-items:center;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s}
+#toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toast button{border:1px solid currentColor;background:none;color:inherit;border-radius:6px;padding:3px 10px;font-weight:600;font-size:13px}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+.icon-btn:hover{border-color:var(--muted)}
+
+/* Board */
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:230px;gap:12px;padding-bottom:10px;align-items:start}
+.bcol{background:var(--sunk);border-radius:var(--r);border-top:5px solid var(--c);padding:10px;display:flex;flex-direction:column;gap:8px;min-height:140px}
+.bcol.over{outline:2px dashed var(--accent);outline-offset:2px}
+.bcol header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.bcol header b{font-family:var(--font-display);font-size:16px;letter-spacing:.07em;text-transform:uppercase}
+.bcol header .num{font-size:18px;color:var(--muted)}
+.bcard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.bcard[draggable="true"]{cursor:grab}
+.bcard.hold{opacity:.72}
+.bcard button.t{border:0;background:none;padding:0;text-align:left;font-weight:600;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.bcard button.t:hover{color:var(--accent);text-decoration:underline}
+.bcard .meta{margin:0}
+.bcard select{font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);max-width:100%}
+
+/* Dialog */
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:0;width:min(640px,calc(100vw - 32px));max-height:calc(100% - 32px)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog form{padding:22px 24px;display:flex;flex-direction:column;gap:14px}
+dialog h2{font-family:var(--font-display);font-size:28px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+label input,label select,label textarea{font-weight:400;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;font-size:15px;width:100%}
+label.check{flex-direction:row;align-items:center;gap:8px;font-weight:500;font-size:14px}
+label.check input{width:auto}
+.err{color:var(--crit);font-size:13px;font-weight:600;min-height:18px}
+.actions{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.actions div{display:flex;gap:10px}
+.hist{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
+.hist ol{margin:6px 0 0;padding-left:18px}
+.hist b{color:var(--ink);font-weight:600}
+
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:6px 9px;border-radius:6px;max-width:260px;line-height:1.35;opacity:0;transition:opacity .1s}
+#tip.show{opacity:1}
+
+@media (max-width:980px){
+  .overview,.duo{grid-template-columns:minmax(0,1fr)}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .row{grid-template-columns:minmax(0,1fr) auto}
+  .row .steps-wrap{grid-column:1/-1;grid-row:2}
+  .row .state{grid-column:1/-1;grid-row:3}
+}
+@media (max-width:560px){
+  main{padding:16px 16px 48px}
+  .mast-in{padding:18px 16px 14px}
+  .lead,.lead-axis{grid-template-columns:minmax(0,1fr) 84px}
+  .lead .strip{grid-column:1/-1;grid-row:2}
+  .lead-axis{display:none}
+  .grid2{grid-template-columns:1fr}
+  .stat .num{font-size:32px}
+  #q{width:100%}
+}
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="mast-in">
+    <div>
+      <div class="eyebrow">IRIS Lab · Intelligent and Resilient Industrial Systems</div>
+      <h1>Manuscript Pipeline</h1>
+    </div>
+    <div class="mast-side">
+      <span class="live" id="live"><i></i><span>Connecting</span></span>
+      <span class="acct" id="acct" hidden><b id="acctEmail"></b><button class="btn" data-act="signout">Sign out</button></span>
+      <button class="btn" data-act="jump">Update a status</button>
+      <button class="btn primary" data-act="add" id="addBtn">+ Add paper</button>
+    </div>
+  </div>
+  <div class="stripe" aria-hidden="true"><i style="background:var(--p-develop)"></i><i style="background:var(--p-write)"></i><i style="background:var(--p-review)"></i><i style="background:var(--p-done)"></i></div>
+</header>
+
+<main>
+  <div class="card gate" id="gate"><h2>Connecting</h2><p class="sub">Checking your sign-in.</p></div>
+  <div class="note" id="note" hidden></div>
+  <div class="note" id="exnote" hidden>
+    <span>Entries marked <b>Example</b> are placeholders that show how the tracker works. Edit them into real papers, or clear them.</span>
+    <button class="btn" data-act="clear-ex" id="clearEx">Clear examples</button>
+  </div>
+
+  <div class="note help" id="help" hidden>
+    <div><b>How to update your paper</b>
+      <ol><li>Select <b>Add paper</b> once for each manuscript you lead.</li>
+      <li>When its status changes, pick the new one from the <b>Status</b> menu on its row, or select <b>Advance</b>.</li>
+      <li>Use <b>Edit</b> to keep the next step, soft deadline and venue current. Changes save automatically and the whole lab sees them.</li></ol></div>
+    <button class="btn" data-act="hide-help">Got it</button>
+  </div>
+
+  <section class="overview" aria-label="Overview">
+    <div class="card gauge-card">
+      <h2>Lab position</h2>
+      <div class="sub">Average distance travelled from idea to publication, across active papers</div>
+      <div id="gauge"></div>
+    </div>
+    <div class="card dist-card">
+      <h2>Where the papers sit</h2>
+      <div class="sub">One square per paper. Hollow squares are on hold. Select a square to open the paper.</div>
+      <div class="scrollx"><div class="dist" id="dist"></div></div>
+    </div>
+  </section>
+
+  <section class="stats" id="stats" aria-label="Counts"></section>
+
+  <section class="block" aria-label="Individual progress">
+    <div class="block-head">
+      <h2>Individual progress</h2>
+      <div class="sub">One card per lead author: papers in the pipeline, accepted and published, with the status of each. Select a name to filter the list below.</div>
+    </div>
+    <div id="people" class="people"></div>
+  </section>
+
+  <section class="card" aria-label="Deadlines">
+    <h2>Deadlines, next 90 days</h2>
+    <div class="sub">A soft deadline is your own target and can move. A hard deadline is fixed by the venue.</div>
+    <div id="deadlines"></div>
+  </section>
+
+  <section aria-label="Papers" id="papers" style="display:flex;flex-direction:column;gap:12px">
+    <div class="bar">
+      <div class="bar-l">
+        <div class="seg" role="group" aria-label="View">
+          <button data-act="view" data-v="pipeline" id="vPipeline" aria-pressed="true">Pipeline</button>
+          <button data-act="view" data-v="board" id="vBoard" aria-pressed="false">Board</button>
+        </div>
+        <div id="chips" class="bar-l"></div>
+      </div>
+      <div class="bar-r">
+        <input class="field" id="q" type="search" placeholder="Search title or venue" aria-label="Search papers">
+        <select class="field" id="sort" aria-label="Sort papers">
+          <option value="stage">Sort: furthest along</option>
+          <option value="attention">Sort: needs attention</option>
+          <option value="target">Sort: nearest deadline</option>
+          <option value="lead">Sort: lead author</option>
+          <option value="updated">Sort: recently updated</option>
+        </select>
+      </div>
+    </div>
+    <div id="list" class="rows"></div>
+    <div id="boardWrap" class="scrollx" hidden><div id="board" class="board"></div></div>
+  </section>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <form id="form" novalidate>
+    <h2 id="dlgTitle">Add paper</h2>
+    <label>Working title
+      <input id="fTitle" maxlength="300" required autocomplete="off">
+    </label>
+    <div class="grid2">
+      <label>Lead author
+        <input id="fLead" maxlength="80" list="leadList" required autocomplete="off" placeholder="Student name">
+        <datalist id="leadList"></datalist>
+      </label>
+      <label>Co-authors
+        <input id="fCo" maxlength="300" autocomplete="off">
+      </label>
+    </div>
+    <div class="grid2">
+      <label>Target venue
+        <input id="fVenue" maxlength="160" autocomplete="off" placeholder="Journal or conference">
+      </label>
+      <label>Type
+        <select id="fType"><option>Journal</option><option>Conference</option><option>Other</option></select>
+      </label>
+    </div>
+    <div class="grid2">
+      <label>Status
+        <select id="fStage"></select>
+      </label>
+      <label>Soft deadline (your own target)
+        <input id="fTarget" type="date">
+      </label>
+    </div>
+    <div class="grid2">
+      <label>Hard deadline (venue due date, optional)
+        <input id="fHard" type="date">
+      </label>
+      <label>Link to draft (https)
+        <input id="fLink" type="url" maxlength="500" autocomplete="off" placeholder="https://">
+      </label>
+    </div>
+    <label>Next step
+      <input id="fNext" maxlength="400" autocomplete="off" placeholder="What has to happen before this moves on">
+    </label>
+    <label class="check"><input id="fHold" type="checkbox"> On hold</label>
+    <div class="hist" id="hist" hidden></div>
+    <div class="err" id="err" role="alert"></div>
+    <div class="actions">
+      <div><button type="button" class="btn danger" id="delBtn" hidden>Delete paper</button></div>
+      <div>
+        <button type="button" class="btn ghost" id="cancelBtn">Cancel</button>
+        <button type="submit" class="btn primary" id="saveBtn">Save paper</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+<div id="tip" role="tooltip"></div>
+<div id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo" hidden>Undo</button></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signOut, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js";
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
+
+/* ======================================================================
+   STEP 1 OF SETUP: paste your Firebase configuration between these lines.
+   Firebase console > Project settings > Your apps > SDK setup and configuration.
+   ====================================================================== */
+const firebaseConfig = {
+  apiKey: "PASTE_HERE",
+  authDomain: "PASTE_HERE",
+  projectId: "PASTE_HERE",
+  storageBucket: "PASTE_HERE",
+  messagingSenderId: "PASTE_HERE",
+  appId: "PASTE_HERE"
+};
+/* Name shown to people who are not on the access list. */
+const LAB_CONTACT = "Dr. Rahman";
+/* ====================================================================== */
+
+(function(){
+const STAGES=[
+  {id:"idea",name:"Idea and scoping",short:"Idea",phase:"develop"},
+  {id:"litreview",name:"Literature review",short:"Literature review",phase:"develop"},
+  {id:"experiments",name:"Experiments and analysis",short:"Experiments",phase:"develop"},
+  {id:"writing",name:"Manuscript writing",short:"Writing",phase:"write"},
+  {id:"internal",name:"Internal revision",short:"Internal revision",phase:"write"},
+  {id:"submitted",name:"Submitted",short:"Submitted",phase:"review"},
+  {id:"review",name:"Under review",short:"Under review",phase:"review"},
+  {id:"revision",name:"Revision requested",short:"Revision",phase:"review"},
+  {id:"accepted",name:"Accepted",short:"Accepted",phase:"done"},
+  {id:"published",name:"Published",short:"Published",phase:"done"}
+];
+const PHASES=[["develop","Develop",3],["write","Write",2],["review","Peer review",3],["done","Done",2]];
+const N=STAGES.length, DAY=86400000, STALE_DAYS=30;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pc=si=>"var(--p-"+STAGES[si].phase+")";
+
+let auth=null,fdb=null;
+const S={gate:"loading",gateShown:"",authMode:"in",papers:[],loaded:false,status:"loading",canWrite:true,view:"pipeline",sort:"stage",lead:"",q:"",col:null,editId:null,lastAngle:0};
+try{S.helpOff=localStorage.getItem("iris.help")==="off";S.me=localStorage.getItem("iris.me")||"";}catch(e){}
+try{const v=localStorage.getItem("iris.view");if(v==="board"||v==="pipeline")S.view=v;const s=localStorage.getItem("iris.sort");if(s)S.sort=s;}catch(e){}
+
+function norm(id,d){
+  d=d||{};
+  const s=(v,n)=>typeof v==="string"?v.slice(0,n):"";
+  let si=STAGES.findIndex(x=>x.id===d.stage); if(si<0)si=0;
+  return {id:id,title:s(d.title,300)||"Untitled paper",lead:s(d.lead,80).trim()||"Unassigned",coauthors:s(d.coauthors,300),
+    venue:s(d.venue,160),type:s(d.type,20)||"Journal",si:si,stage:STAGES[si].id,stageSince:s(d.stageSince,40),
+    target:/^\d{4}-\d{2}-\d{2}$/.test(d.target||"")?d.target:"",hard:/^\d{4}-\d{2}-\d{2}$/.test(d.hard||"")?d.hard:"",next:s(d.next,400),
+    link:(typeof d.link==="string"&&d.link.indexOf("https://")===0)?d.link.slice(0,500):"",
+    hold:d.hold===true,example:d.example===true,created:s(d.created,40),updated:s(d.updated,40),
+    history:Array.isArray(d.history)?d.history.filter(h=>h&&typeof h.stage==="string"&&typeof h.at==="string").slice(-30):[]};
+}
+function daysIn(p){const t=Date.parse(p.stageSince||p.updated||p.created);return isNaN(t)?null:Math.max(0,Math.floor((Date.now()-t)/DAY));}
+function today(){const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate());}
+function dls(p){
+  const out=[];
+  [["soft",p.target],["hard",p.hard]].forEach(function(kv){
+    if(!kv[1])return;const a=kv[1].split("-"),dt=new Date(+a[0],+a[1]-1,+a[2]);
+    out.push({kind:kv[0],date:dt,iso:kv[1],days:Math.round((dt-today())/DAY),p:p});
+  });
+  return out;
+}
+const isDone=p=>STAGES[p.si].phase==="done";
+const waiting=p=>p.stage==="submitted"||p.stage==="review";
+function attention(p){
+  if(isDone(p)||p.hold)return null;
+  if(!waiting(p)){
+    const ds=dls(p),h=ds.find(d=>d.kind==="hard"),s=ds.find(d=>d.kind==="soft");
+    if(h&&h.days<0)return {level:"crit",text:"Hard deadline passed "+(-h.days)+" d ago"};
+    if(h&&h.days<=7)return {level:"warn",text:"Hard deadline "+(h.days===0?"today":"in "+h.days+" d")};
+    if(s&&s.days<0)return {level:"warn",text:"Soft deadline passed "+(-s.days)+" d ago"};
+    const d=daysIn(p);
+    if(d!==null&&d>STALE_DAYS)return {level:"warn",text:d+" d in this stage"};
+  }
+  return null;
+}
+const fmtDate=d=>d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+const tipText=p=>p.title+" · "+p.lead+" · "+STAGES[p.si].name+(daysIn(p)!==null&&!isDone(p)?" · "+daysIn(p)+" d in stage":"")+(p.hold?" · on hold":"");
+const WARN_ICON='<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l5.2 9.5H.8z" fill="currentColor"/><rect x="5.4" y="4.4" width="1.2" height="3.2" fill="var(--surface)"/><rect x="5.4" y="8.2" width="1.2" height="1.2" fill="var(--surface)"/></svg>';
+
+/* ---------- Gauge ---------- */
+function renderGauge(){
+  const act=S.papers.filter(p=>!p.hold);
+  const v=act.length?act.reduce((a,p)=>a+(p.si+1)/N,0)/act.length:0;
+  const cx=130,cy=135,r=105,g=0.006;
+  const pt=f=>{const th=Math.PI*(1-f);return [(cx+r*Math.cos(th)).toFixed(2),(cy-r*Math.sin(th)).toFixed(2)];};
+  const arc=(a,b)=>{const p=pt(a),q=pt(b);return "M"+p[0]+" "+p[1]+" A"+r+" "+r+" 0 0 1 "+q[0]+" "+q[1];};
+  let h='<svg class="gauge" viewBox="0 0 260 162" role="img" aria-label="Average pipeline position '+Math.round(v*100)+' percent">';
+  for(let i=0;i<N;i++){
+    const a=i/N+g,b=(i+1)/N-g;
+    h+='<path d="'+arc(a,b)+'" fill="none" stroke="var(--track)" stroke-width="20"/>';
+    if(v>a)h+='<path d="'+arc(a,Math.min(b,v))+'" fill="none" stroke="'+pc(i)+'" stroke-width="20"/>';
+  }
+  const ang=v*180, swing=Math.abs(ang-S.lastAngle)>0.5;
+  h+='<g class="needle'+(swing?" swing":"")+'" style="--from:'+S.lastAngle.toFixed(1)+'deg;--to:'+ang.toFixed(1)+'deg">'
+    +'<path d="M'+(cx-84)+' '+cy+' L'+cx+' '+(cy-5)+' L'+cx+' '+(cy+5)+' Z" fill="var(--ink)"/></g>'
+    +'<circle cx="'+cx+'" cy="'+cy+'" r="9" fill="var(--ink)"/><circle cx="'+cx+'" cy="'+cy+'" r="3.5" fill="var(--surface)"/>'
+    +'<text x="14" y="158" text-anchor="start">IDEA</text><text x="246" y="158" text-anchor="end">PUBLISHED</text></svg>';
+  S.lastAngle=ang;
+  let cap;
+  if(!act.length)cap="No active papers yet";
+  else{const mi=Math.min(N-1,Math.max(0,Math.round(v*N-1)));cap="Average sits at <b>"+esc(STAGES[mi].name)+"</b>, over "+act.length+" active paper"+(act.length===1?"":"s");}
+  h+='<div class="readout"><div class="num">'+(act.length?Math.round(v*100):"–")+'<small>%</small></div><p>'+cap+'</p></div>';
+  $("#gauge").innerHTML=h;
+}
+
+/* ---------- Distribution ---------- */
+function phaseHeader(){
+  let i=0;
+  return '<div class="phases">'+PHASES.map(ph=>{const s='<div style="grid-column:span '+ph[2]+';--c:var(--p-'+ph[0]+')">'+ph[1]+'</div>';i+=ph[2];return s;}).join("")+'</div>';
+}
+function renderDist(){
+  let h=phaseHeader()+'<div class="cols">';
+  STAGES.forEach((st,i)=>{
+    const ps=S.papers.filter(p=>p.si===i);
+    h+='<div class="col"><div class="stack">'+ps.map(p=>'<button class="dot'+(p.hold?" hold":"")+'" style="--c:'+pc(i)+'" data-act="edit" data-id="'+esc(p.id)+'" data-tip="'+esc(tipText(p))+'" aria-label="'+esc(p.title)+'"></button>').join("")
+      +'</div><div class="num'+(ps.length?"":" zero")+'">'+ps.length+'</div><span>'+esc(st.short)+'</span></div>';
+  });
+  $("#dist").innerHTML=h+"</div>";
+}
+
+/* ---------- Stats ---------- */
+function renderStats(){
+  const P=S.papers, act=P.filter(p=>!isDone(p)&&!p.hold).length,
+    rev=P.filter(p=>STAGES[p.si].phase==="review"&&!p.hold).length,
+    done=P.filter(isDone).length, att=P.filter(p=>attention(p)).length;
+  const t=(n,l,c)=>'<div class="card stat '+(c||"")+'"><div class="num">'+n+'</div><span>'+l+'</span></div>';
+  $("#stats").innerHTML=t(act,"Active papers<br>in progress")+t(rev,"With a journal<br>or conference")+t(done,"Accepted or<br>published")
+    +t(att,"Need attention<br>(deadline passed or "+STALE_DAYS+"+ d in one stage)",att?"att":"");
+}
+
+/* ---------- People ---------- */
+function leadsOf(){return Array.from(new Set(S.papers.map(p=>p.lead))).sort((a,b)=>a.localeCompare(b));}
+function advances(ps){
+  let n=0;const cut=Date.now()-30*DAY, ix=id=>STAGES.findIndex(s=>s.id===id);
+  ps.forEach(p=>{for(let i=1;i<p.history.length;i++){if(ix(p.history[i].stage)>ix(p.history[i-1].stage)&&Date.parse(p.history[i].at)>=cut)n++;}});
+  return n;
+}
+function meter(p){return '<span class="meter" aria-hidden="true">'+STAGES.map((s,i)=>'<i'+(i<=p.si?' style="background:'+pc(i)+'"':"")+'></i>').join("")+'</span>';}
+const UP_ICON='<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 10l3.5-4 2.5 2.5L12 3.5M8.5 3.5H12V7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function renderPeople(){
+  const L=leadsOf(), el=$("#people");
+  if(!L.length){el.innerHTML='<div class="card empty">Each lead author gets a progress card here once papers are added.</div>';return;}
+  const n=(v,l)=>'<div><span class="num'+(v?"":" zero")+'">'+v+'</span><small>'+l+'</small></div>';
+  el.innerHTML=L.map(name=>{
+    const ps=S.papers.filter(p=>p.lead===name).sort((a,b)=>b.si-a.si||a.title.localeCompare(b.title));
+    const pipe=ps.filter(p=>!isDone(p)).length, acc=ps.filter(p=>p.stage==="accepted").length, pub=ps.filter(p=>p.stage==="published").length;
+    const adv=advances(ps), rev=ps.filter(p=>STAGES[p.si].phase==="review").length, bits=[];
+    if(adv)bits.push(adv+" step"+(adv===1?"":"s")+" forward in the last 30 days");
+    if(rev)bits.push(rev+" with reviewers");
+    return '<article class="card person'+(S.lead===name?" sel":"")+'">'
+      +'<button class="lead-name" data-act="lead" data-lead="'+esc(name)+'" title="Show only '+esc(name)+'\u2019s papers">'+esc(name)+'</button>'
+      +'<div class="pnums">'+n(pipe,"in the pipeline")+n(acc,"accepted")+n(pub,"published")+'</div>'
+      +(bits.length?'<p class="cheer">'+UP_ICON+esc(bits.join(" \u00b7 "))+'</p>':"")
+      +'<ul class="plist">'+ps.map(p=>'<li><button class="t" data-act="edit" data-id="'+esc(p.id)+'">'+esc(p.title)+'</button>'
+        +'<div class="pstat">'+meter(p)+'<span><b>'+esc(STAGES[p.si].name)+'</b>'+(p.hold?" \u00b7 on hold":"")+'</span></div></li>').join("")+'</ul></article>';
+  }).join("");
+}
+
+/* ---------- Deadlines ---------- */
+function dlWhen(d){return d.days<0?(-d.days)+" d past":d.days===0?"today":"in "+d.days+" d";}
+function renderDeadlines(){
+  const all=[], el=$("#deadlines"), H=90;
+  S.papers.forEach(p=>{if(!isDone(p)&&!p.hold&&!waiting(p))dls(p).forEach(d=>all.push(d));});
+  all.sort((a,b)=>a.days-b.days);
+  if(!all.length){el.innerHTML='<div class="empty">No deadlines set yet. Open a paper with Edit and give it a soft deadline.</div>';return;}
+  const mk=d=>'<button class="mk '+d.kind+(d.days<0?" past":"")+'" style="left:'+(Math.max(0,Math.min(1,d.days/H))*100).toFixed(1)+'%" data-act="edit" data-id="'+esc(d.p.id)+'" data-tip="'+esc(d.p.title+" \u00b7 "+(d.kind==="soft"?"Soft":"Hard")+" deadline "+fmtDate(d.date)+", "+dlWhen(d))+'" aria-label="'+esc((d.kind==="soft"?"Soft":"Hard")+" deadline for "+d.p.title)+'"></button>';
+  const lane=k=>'<div class="lane-l">'+(k==="soft"?"Soft":"Hard")+'</div><div class="lane">'+all.filter(d=>d.kind===k&&d.days<=H).map(mk).join("")+'</div>';
+  const at=n=>{const t=today();t.setDate(t.getDate()+n);return fmtDate(t);};
+  let h='<div class="runway">'+lane("soft")+lane("hard")+'<div class="axis"><span style="left:0">Today</span><span style="left:33.33%">'+esc(at(30))+'</span><span style="left:66.67%">'+esc(at(60))+'</span><span style="left:100%">'+esc(at(90))+'</span></div></div>'
+    +'<div class="key"><span><i class="mk soft"></i>Soft deadline</span><span><i class="mk hard"></i>Hard deadline</span><span>Passed deadlines sit at Today, in orange or red</span></div>';
+  h+='<ul class="dl">'+all.slice(0,8).map(d=>{
+    const lab=(d.kind==="soft"?"Soft":"Hard")+" \u00b7 "+dlWhen(d);
+    const pill=d.days<0?'<span class="pill '+(d.kind==="hard"?"crit":"warn")+'">'+WARN_ICON+lab+'</span>':'<span class="pill'+(d.kind==="hard"?" solid":"")+'">'+lab+'</span>';
+    return '<li><span class="date">'+esc(fmtDate(d.date))+'</span><div style="min-width:0"><button class="t" data-act="edit" data-id="'+esc(d.p.id)+'">'+esc(d.p.title)+'</button><small>'+esc(d.p.lead)+' \u00b7 '+esc(STAGES[d.p.si].name)+'</small></div>'+pill+'</li>';}).join("")+'</ul>';
+  el.innerHTML=h;
+}
+
+/* ---------- Toolbar + views ---------- */
+function visible(){
+  const q=S.q.trim().toLowerCase();
+  let ps=S.papers.filter(p=>(!S.lead||p.lead===S.lead)&&(!q||(p.title+" "+p.venue+" "+p.lead+" "+p.coauthors).toLowerCase().indexOf(q)>=0));
+  const by={
+    stage:(a,b)=>b.si-a.si||a.title.localeCompare(b.title),
+    attention:(a,b)=>(attention(b)?1:0)-(attention(a)?1:0)||(daysIn(b)||0)-(daysIn(a)||0),
+    target:(a,b)=>{const e=p=>dls(p).map(x=>x.iso).sort()[0]||"9999";return e(a).localeCompare(e(b));},
+    lead:(a,b)=>a.lead.localeCompare(b.lead)||b.si-a.si,
+    updated:(a,b)=>(b.updated||"").localeCompare(a.updated||"")
+  };
+  return ps.sort(by[S.sort]||by.stage);
+}
+function renderChips(){
+  const L=leadsOf(); if(S.lead&&L.indexOf(S.lead)<0)S.lead="";
+  $("#chips").innerHTML=L.length?['<button class="chip" data-act="lead" data-lead="" aria-pressed="'+(!S.lead)+'">Everyone</button>']
+    .concat(L.map(n=>'<button class="chip" data-act="lead" data-lead="'+esc(n)+'" aria-pressed="'+(S.lead===n)+'">'+esc(n)+'</button>')).join(""):"";
+  $("#leadList").innerHTML=L.map(n=>'<option value="'+esc(n)+'">').join("");
+}
+function badges(p){
+  let h="";const a=attention(p);
+  if(p.hold)h+='<span class="pill hold">On hold</span>';
+  if(a)h+='<span class="pill '+a.level+'">'+WARN_ICON+esc(a.text)+'</span>';
+  if(p.example)h+='<span class="pill ex">Example</span>';
+  return h;
+}
+function targetPill(p){
+  if(isDone(p))return "";
+  const ds=dls(p);
+  if(!ds.length)return S.canWrite&&!waiting(p)?'<button class="adv" data-act="edit" data-id="'+esc(p.id)+'">Set a soft deadline</button>':"";
+  return ds.map(d=>'<small>'+(d.kind==="soft"?"Soft":"Hard")+' deadline '+esc(fmtDate(d.date))+' \u00b7 '+dlWhen(d)+'</small>').join("");
+}
+function renderList(){
+  const ps=visible(), el=$("#list");
+  if(!S.loaded){el.innerHTML='<div class="card empty">Loading the lab’s papers…</div>';return;}
+  if(!S.papers.length){el.innerHTML='<div class="card empty">No papers yet. Select <b>Add paper</b> to enter the first one. <button class="btn" data-act="seed3" style="margin-left:8px">Add three placeholder papers</button></div>';return;}
+  if(!ps.length){el.innerHTML='<div class="card empty">No papers match this filter.</div>';return;}
+  el.innerHTML=ps.map(p=>{
+    const d=daysIn(p), dis=S.canWrite?"":" disabled";
+    const steps=STAGES.map((st,i)=>'<button class="step'+(i<=p.si?" on":"")+(i===p.si?" cur":"")+'" style="--c:'+pc(i)+'" data-act="stage" data-id="'+esc(p.id)+'" data-stage="'+st.id+'" data-tip="'+esc((i===p.si?"Current: ":"Move to: ")+st.name)+'" aria-label="'+esc((i===p.si?"Current stage: ":"Move to ")+st.name)+'"'+(i===p.si?' aria-current="step"':"")+dis+'><i></i></button>').join("");
+    const title=p.link?'<a href="'+esc(p.link)+'" target="_blank" rel="noopener">'+esc(p.title)+'</a>':esc(p.title);
+    return '<article class="card row'+(p.hold?" hold":"")+'" style="--c:'+pc(p.si)+'">'
+      +'<div><h3>'+title+'</h3><div class="meta"><b>'+esc(p.lead)+'</b>'+(p.coauthors?'<span>with '+esc(p.coauthors)+'</span>':"")+(p.venue?'<span>'+esc(p.venue)+'</span>':"")+'<span>'+esc(p.type)+'</span></div>'
+      +(p.next?'<div class="next"><em>Next:</em> '+esc(p.next)+'</div>':"")+'</div>'
+      +'<div class="steps-wrap"><div class="steps">'+steps+'</div><div class="steps-cap"><span style="grid-column:1">Idea</span><span style="grid-column:4">Writing</span><span style="grid-column:6">Submitted</span><span style="grid-column:10">Published</span></div></div>'
+      +'<div class="state">'+(S.canWrite
+        ?'<label class="sl" for="st-'+esc(p.id)+'">Status</label><select class="status-sel mv" id="st-'+esc(p.id)+'" data-id="'+esc(p.id)+'" style="--c:'+pc(p.si)+'">'+STAGES.map(s2=>'<option value="'+s2.id+'"'+(s2.id===p.stage?" selected":"")+'>'+esc(s2.name)+'</option>').join("")+'</select>'
+          +(p.si<N-1?'<button class="adv" data-act="stage" data-id="'+esc(p.id)+'" data-stage="'+STAGES[p.si+1].id+'">Advance to '+esc(STAGES[p.si+1].name)+' \u2192</button>':"")
+        :'<span class="sname">'+esc(STAGES[p.si].name)+'</span>')
+      +'<small>'+(d===null?"":isDone(p)?"Since "+esc(new Date(Date.parse(p.stageSince||p.updated||p.created)).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})):d+" d in this stage")+'</small>'+targetPill(p)+badges(p)+'</div>'
+      +'<button class="icon-btn" data-act="edit" data-id="'+esc(p.id)+'" aria-label="'+(S.canWrite?"Edit ":"View ")+esc(p.title)+'"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 1.7l3 3L5 14H2v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>'+(S.canWrite?"Edit":"View")+'</button>'
+      +'</article>';
+  }).join("");
+}
+function renderBoard(){
+  const ps=visible();
+  $("#board").innerHTML=STAGES.map((st,i)=>{
+    const cs=ps.filter(p=>p.si===i);
+    return '<div class="bcol" data-stage="'+st.id+'" style="--c:'+pc(i)+'"><header><b>'+esc(st.short)+'</b><span class="num">'+cs.length+'</span></header>'
+      +cs.map(p=>{const d=daysIn(p);
+        return '<div class="bcard'+(p.hold?" hold":"")+'" draggable="'+(S.canWrite?"true":"false")+'" data-id="'+esc(p.id)+'">'
+          +'<button class="t" data-act="edit" data-id="'+esc(p.id)+'">'+esc(p.title)+'</button>'
+          +'<div class="meta"><b>'+esc(p.lead)+'</b>'+(p.venue?'<span>'+esc(p.venue)+'</span>':"")+'</div>'
+          +'<div class="meta">'+(d===null||isDone(p)?"":'<span>'+d+' d here</span>')+badges(p)+'</div>'
+          +(S.canWrite?'<select class="mv" data-id="'+esc(p.id)+'" aria-label="Move '+esc(p.title)+' to stage">'+STAGES.map(s2=>'<option value="'+s2.id+'"'+(s2.id===p.stage?" selected":"")+'>'+esc(s2.name)+'</option>').join("")+'</select>':"")
+          +'</div>';}).join("")+'</div>';
+  }).join("");
+}
+function renderNotes(){
+  const n=$("#note"), live=$("#live"); let msg="",warn=false;
+  if(S.status==="slow"){msg=S.loaded?"The shared data cannot be reached right now, so this may be out of date. Still trying.":"The shared data cannot be reached yet. Check your internet connection. Still trying.";warn=true;}
+  else if(S.status==="error"){msg="The connection to the shared data ended. Reload the page to reconnect.";warn=true;}
+  else if(S.writeMsg){msg=S.writeMsg;warn=true;}
+  n.hidden=!msg; n.textContent=msg; n.className="note"+(warn?" warn":"");
+  live.className="live"+(S.gate==="ok"&&S.status==="live"?" on":"");
+  live.lastElementChild.textContent=S.gate!=="ok"?"Not signed in":S.status==="live"?"Live, shared with the lab":S.status==="loading"?"Connecting":"Offline";
+  $("#addBtn").disabled=!S.canWrite||!S.col;
+  const ex=S.papers.some(p=>p.example);
+  $("#exnote").hidden=!ex; $("#clearEx").hidden=!S.canWrite;
+  $("#help").hidden=!(S.canWrite&&S.col&&!S.helpOff);
+  const u=auth&&auth.currentUser;
+  $("#acct").hidden=!u; $("#acctEmail").textContent=u?(u.email||""):"";
+  document.body.classList.toggle("gated",S.gate!=="ok");
+  renderGate();
+}
+function renderGate(){
+  const g=$("#gate");
+  if(S.gate==="ok"){g.hidden=true;S.gateShown="";return;}
+  g.hidden=false;
+  const u=auth&&auth.currentUser, email=esc(u&&u.email||"");
+  const key=S.gate+"|"+email; if(S.gateShown===key)return; S.gateShown=key;
+  if(S.gate==="loading")g.innerHTML='<h2>Connecting</h2><p class="sub">Checking your sign-in.</p>';
+  else if(S.gate==="setup")g.innerHTML='<h2>Setup needed</h2><p>This page is not connected to a database yet. Open <code>index.html</code>, find <code>firebaseConfig</code> near the top of the script, and replace each <code>PASTE_HERE</code> with the values from your Firebase project. The README lists every step.</p>';
+  else if(S.gate==="signin")g.innerHTML='<h2>Sign in to the lab tracker</h2><p class="sub">Use your university email address. First visit? Choose Create account.</p>'
+    +'<div class="seg" role="group" aria-label="Sign in or create account"><button type="button" data-act="gate-mode" data-m="in" aria-pressed="true">Sign in</button><button type="button" data-act="gate-mode" data-m="up" aria-pressed="false">Create account</button></div>'
+    +'<form id="authForm" novalidate><label>Email<input id="aEmail" type="email" autocomplete="username" placeholder="name@email.sc.edu" required></label>'
+    +'<label>Password<input id="aPass" type="password" autocomplete="current-password" required></label>'
+    +'<p class="sub" id="aHint" hidden>Use at least 8 characters, and not your university password. You will get an email asking you to confirm the address.</p>'
+    +'<div class="err" id="gMsg" role="alert"></div>'
+    +'<div class="row2"><button type="button" class="adv" data-act="reset">Forgot password?</button><button type="submit" class="btn primary" id="aSubmit">Sign in</button></div></form>';
+  else if(S.gate==="verify")g.innerHTML='<h2>Confirm your email</h2><p>We sent a confirmation link to <b>'+email+'</b>. Open that email and select the link, then come back here. If it has not arrived after a few minutes, look in your junk or quarantine folder.</p>'
+    +'<div class="err" id="gMsg" role="alert"></div>'
+    +'<div class="row2"><button class="btn primary" data-act="verify-check">I have confirmed it</button><button class="btn" data-act="verify-resend">Send the email again</button><button class="btn ghost" data-act="signout">Sign out</button></div>';
+  else if(S.gate==="denied")g.innerHTML='<h2>Not on the access list</h2><p><b>'+email+'</b> is signed in, but this address is not on the lab\u2019s access list yet. Ask '+esc(LAB_CONTACT)+' to add it, then select Try again.</p>'
+    +'<div class="err" id="gMsg" role="alert"></div>'
+    +'<div class="row2"><button class="btn primary" data-act="retry-access">Try again</button><button class="btn ghost" data-act="signout">Sign out</button></div>';
+}
+function render(){
+  renderNotes();renderGauge();renderDist();renderStats();renderPeople();renderDeadlines();renderChips();
+  $("#vPipeline").setAttribute("aria-pressed",S.view==="pipeline");$("#vBoard").setAttribute("aria-pressed",S.view==="board");
+  $("#list").hidden=S.view!=="pipeline";$("#boardWrap").hidden=S.view!=="board";
+  $("#sort").value=S.sort;
+  if(S.view==="pipeline")renderList();else renderBoard();
+}
+
+/* ---------- Writes ---------- */
+const queue={};
+function fail(e){
+  const c=e&&e.code;
+  if(c==="permission-denied"){stopData();S.gate="denied";}
+  else if(c==="resource-exhausted")S.writeMsg="The database\u2019s free daily quota is used up. Changes will save again tomorrow.";
+  else if(c==="not-found")S.writeMsg="That paper was deleted by someone else, so the change was not saved.";
+  else S.writeMsg="That change could not be saved. Check your connection and try again.";
+  render();
+}
+function write(id,fn){
+  const run=()=>fn().catch(e=>{if(e&&e.code==="unavailable")return new Promise(r=>setTimeout(r,600+Math.random()*600)).then(fn);throw e;});
+  const p=(queue[id]||Promise.resolve()).then(run).then(()=>{if(S.writeMsg){S.writeMsg="";render();}return true;},e=>{fail(e);return false;});
+  queue[id]=p;return p;
+}
+function setStage(id,stageId){
+  const p=S.papers.find(x=>x.id===id); if(!p||!S.col||!S.canWrite||p.stage===stageId)return;
+  const now=new Date().toISOString(), prev={stage:p.stage,stageSince:p.stageSince||now,updated:now,history:p.history.slice()};
+  const st=STAGES.find(s=>s.id===stageId); if(!st)return;
+  write(id,()=>S.col.doc(id).update({stage:stageId,stageSince:now,updated:now,history:p.history.concat([{stage:stageId,at:now}]).slice(-30)}))
+    .then(ok=>{if(ok)toast("Status saved: "+st.name,()=>{write(id,()=>S.col.doc(id).update(prev)).then(ok2=>{if(ok2)toast("Status change undone");});});});
+}
+let toastTimer=null,toastUndo=null;
+function toast(msg,undo){
+  const t=$("#toast");$("#toastMsg").textContent=msg;toastUndo=undo||null;$("#toastUndo").hidden=!undo;
+  t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),undo?7000:3000);
+}
+$("#toastUndo").addEventListener("click",()=>{const u=toastUndo;toastUndo=null;$("#toast").classList.remove("show");if(u)u();});
+
+/* ---------- Dialog ---------- */
+Array.prototype.forEach.call(document.querySelector("main").children,el=>{if(el.id!=="gate")el.setAttribute("data-dash","");});
+const dlg=$("#dlg");
+$("#fStage").innerHTML=STAGES.map(s=>'<option value="'+s.id+'">'+esc(s.name)+'</option>').join("");
+function openDialog(id){
+  const p=id?S.papers.find(x=>x.id===id):null; if(id&&!p)return;
+  S.editId=p?p.id:null;
+  $("#dlgTitle").textContent=p?(S.canWrite?"Edit paper":"Paper details"):"Add paper";
+  $("#fTitle").value=p?p.title:"";$("#fLead").value=p?p.lead:(S.lead||S.me||"");$("#fCo").value=p?p.coauthors:"";
+  $("#fVenue").value=p?p.venue:"";$("#fType").value=p?p.type:"Journal";$("#fStage").value=p?p.stage:"idea";
+  $("#fTarget").value=p?p.target:"";$("#fHard").value=p?p.hard:"";$("#fNext").value=p?p.next:"";$("#fLink").value=p?p.link:"";$("#fHold").checked=p?p.hold:false;
+  $("#err").textContent="";
+  const del=$("#delBtn");del.hidden=!p||!S.canWrite;del.textContent="Delete paper";del.dataset.armed="";
+  $("#saveBtn").hidden=!S.canWrite;$("#cancelBtn").textContent=S.canWrite?"Cancel":"Close";
+  Array.prototype.forEach.call($("#form").querySelectorAll("input,select"),el=>{el.disabled=!S.canWrite;});
+  const hist=$("#hist");
+  if(p&&p.history.length){
+    hist.hidden=false;hist.textContent="";
+    const b=document.createElement("b");b.textContent="Stage history";hist.appendChild(b);
+    const ol=document.createElement("ol");
+    p.history.forEach(h=>{const st=STAGES.find(s=>s.id===h.stage),t=new Date(h.at),li=document.createElement("li");
+      li.textContent=(st?st.name:h.stage)+", "+(isNaN(t)?"":t.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}));ol.appendChild(li);});
+    hist.appendChild(ol);
+  }else hist.hidden=true;
+  if(typeof dlg.showModal==="function")dlg.showModal();else dlg.setAttribute("open","");
+}
+function closeDialog(){if(dlg.open)dlg.close();}
+$("#cancelBtn").addEventListener("click",closeDialog);
+$("#delBtn").addEventListener("click",function(){
+  if(!this.dataset.armed){this.dataset.armed="1";this.textContent="Confirm delete";return;}
+  const id=S.editId; if(id&&S.col)write(id,()=>S.col.doc(id).delete()); closeDialog();
+});
+$("#form").addEventListener("submit",function(e){
+  e.preventDefault(); if(!S.col||!S.canWrite)return;
+  const title=$("#fTitle").value.trim(), lead=$("#fLead").value.trim(), link=$("#fLink").value.trim();
+  if(!title){$("#err").textContent="Enter a working title.";$("#fTitle").focus();return;}
+  if(!lead){$("#err").textContent="Enter the lead author’s name.";$("#fLead").focus();return;}
+  if(link&&link.indexOf("https://")!==0){$("#err").textContent="The link must start with https://";$("#fLink").focus();return;}
+  const now=new Date().toISOString(), stage=$("#fStage").value;
+  const data={title:title,lead:lead,coauthors:$("#fCo").value.trim(),venue:$("#fVenue").value.trim(),type:$("#fType").value,
+    target:$("#fTarget").value||"",hard:$("#fHard").value||"",next:$("#fNext").value.trim(),link:link,hold:$("#fHold").checked,updated:now};
+  if(!S.editId){S.me=lead;try{localStorage.setItem("iris.me",lead);}catch(x){}}
+  const id=S.editId;
+  if(id){
+    const p=S.papers.find(x=>x.id===id); data.example=false;
+    if(p&&p.stage!==stage){data.stage=stage;data.stageSince=now;data.history=p.history.concat([{stage:stage,at:now}]).slice(-30);}
+    write(id,()=>S.col.doc(id).update(data)).then(ok=>{if(ok)toast("Changes saved");});
+  }else{
+    data.stage=stage;data.stageSince=now;data.created=now;data.history=[{stage:stage,at:now}];
+    const ref=S.col.doc(); write(ref.id,()=>ref.set(data)).then(ok=>{if(ok)toast("Paper added");});
+  }
+  closeDialog();
+});
+
+/* ---------- Events ---------- */
+document.addEventListener("click",function(e){
+  const t=e.target.closest("[data-act]"); if(!t)return;
+  const a=t.dataset.act;
+  if(a==="add")openDialog(null);
+  else if(a==="edit")openDialog(t.dataset.id);
+  else if(a==="stage")setStage(t.dataset.id,t.dataset.stage);
+  else if(a==="view"){S.view=t.dataset.v;try{localStorage.setItem("iris.view",S.view);}catch(x){}render();}
+  else if(a==="lead"){S.lead=S.lead===t.dataset.lead?"":t.dataset.lead;render();}
+  else if(a==="seed3"){
+    if(!S.col)return;const now=new Date().toISOString();
+    [1,2,3].forEach(i=>{const ref=S.col.doc();write(ref.id,()=>ref.set({title:"Placeholder paper "+i+" (replace with your working title)",lead:"Student "+i,coauthors:"",venue:"",type:"Journal",stage:"idea",stageSince:now,target:"",hard:"",next:"Select Edit, enter your title and name, then set the status",link:"",hold:false,example:true,created:now,updated:now,history:[{stage:"idea",at:now}]}));});
+  }
+  else if(a==="gate-mode"){
+    S.authMode=t.dataset.m;const up=S.authMode==="up";
+    Array.prototype.forEach.call($("#gate").querySelectorAll("[data-act=gate-mode]"),b=>b.setAttribute("aria-pressed",b.dataset.m===S.authMode));
+    $("#aSubmit").textContent=up?"Create account":"Sign in";$("#aHint").hidden=!up;$("#aPass").setAttribute("autocomplete",up?"new-password":"current-password");gmsg("");
+  }
+  else if(a==="reset")doReset();
+  else if(a==="verify-check")verifyCheck();
+  else if(a==="verify-resend")verifyResend();
+  else if(a==="retry-access")retryAccess();
+  else if(a==="signout"){if(auth)signOut(auth).catch(()=>{});}
+  else if(a==="jump"){$("#papers").scrollIntoView({behavior:"smooth",block:"start"});}
+  else if(a==="hide-help"){S.helpOff=true;try{localStorage.setItem("iris.help","off");}catch(x){}render();}
+  else if(a==="clear-ex"){if(!S.col)return;S.papers.filter(p=>p.example).forEach(p=>write(p.id,()=>S.col.doc(p.id).delete()));}
+});
+document.addEventListener("change",function(e){
+  if(e.target.classList.contains("mv"))setStage(e.target.dataset.id,e.target.value);
+  else if(e.target.id==="sort"){S.sort=e.target.value;try{localStorage.setItem("iris.sort",S.sort);}catch(x){}render();}
+});
+$("#q").addEventListener("input",function(){S.q=this.value;if(S.view==="pipeline")renderList();else renderBoard();});
+const board=$("#board");
+board.addEventListener("dragstart",e=>{const c=e.target.closest(".bcard");if(!c||!S.canWrite)return;e.dataTransfer.setData("text/plain",c.dataset.id);e.dataTransfer.effectAllowed="move";});
+board.addEventListener("dragover",e=>{const c=e.target.closest(".bcol");if(!c)return;e.preventDefault();Array.prototype.forEach.call(board.querySelectorAll(".over"),x=>{if(x!==c)x.classList.remove("over");});c.classList.add("over");});
+board.addEventListener("dragleave",e=>{const c=e.target.closest(".bcol");if(c&&!c.contains(e.relatedTarget))c.classList.remove("over");});
+board.addEventListener("drop",e=>{const c=e.target.closest(".bcol");if(!c)return;e.preventDefault();c.classList.remove("over");setStage(e.dataTransfer.getData("text/plain"),c.dataset.stage);});
+
+const tip=$("#tip");
+function showTip(el){tip.textContent=el.dataset.tip;tip.classList.add("show");const r=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+  let x=r.left+r.width/2-w/2,y=r.top-h-8;x=Math.max(8,Math.min(x,window.innerWidth-w-8));if(y<8)y=r.bottom+8;tip.style.left=x+"px";tip.style.top=y+"px";}
+function hideTip(){tip.classList.remove("show");}
+document.addEventListener("mouseover",e=>{const t=e.target.closest("[data-tip]");if(t)showTip(t);else hideTip();});
+document.addEventListener("focusin",e=>{const t=e.target.closest("[data-tip]");if(t)showTip(t);else hideTip();});
+document.addEventListener("scroll",hideTip,true);
+
+/* ---------- Firebase: sign-in and shared data ---------- */
+const AUTH_MSG={
+  "auth/invalid-credential":"The email or password is not right. Check both, or select Forgot password.",
+  "auth/wrong-password":"The email or password is not right. Check both, or select Forgot password.",
+  "auth/user-not-found":"The email or password is not right. If this is your first visit, choose Create account.",
+  "auth/invalid-login-credentials":"The email or password is not right. Check both, or select Forgot password.",
+  "auth/email-already-in-use":"An account already exists for this address. Choose Sign in, or select Forgot password.",
+  "auth/weak-password":"Choose a longer password, at least 8 characters.",
+  "auth/password-does-not-meet-requirements":"That password does not meet the lab\u2019s password rules. Try a longer one with mixed characters.",
+  "auth/invalid-email":"Enter a complete email address, such as name@email.sc.edu.",
+  "auth/missing-password":"Enter your password.",
+  "auth/too-many-requests":"Too many attempts. Wait a few minutes, then try again.",
+  "auth/network-request-failed":"The sign-in service cannot be reached. Check your internet connection and try again.",
+  "auth/operation-not-allowed":"Email sign-in is not switched on for this project yet. See the Authentication step in the README.",
+  "auth/user-disabled":"This account has been disabled. Contact "+LAB_CONTACT+".",
+  "auth/user-token-expired":"Your sign-in expired. Sign in again."
+};
+function authMsg(e){const c=(e&&e.code)||"";return AUTH_MSG[c]||"That did not work ("+(c||"unknown error")+"). Try again in a moment.";}
+function gmsg(t,ok){const el=$("#gMsg");if(el){el.textContent=t;el.className=ok?"gok":"err";}}
+let unsub=null,slowTimer=null;
+function stopData(){if(unsub){try{unsub();}catch(x){}unsub=null;}clearTimeout(slowTimer);S.col=null;S.papers=[];S.loaded=false;S.status="loading";}
+function startData(){
+  stopData();
+  const colRef=collection(fdb,"papers");
+  S.col={doc:function(id){const r=id?doc(colRef,id):doc(colRef);return {id:r.id,update:d=>updateDoc(r,d),set:d=>setDoc(r,d),delete:()=>deleteDoc(r)};}};
+  S.canWrite=true;S.writeMsg="";
+  slowTimer=setTimeout(()=>{if(S.status==="loading"){S.status="slow";render();}},10000);
+  unsub=onSnapshot(colRef,function(snap){
+    S.papers=snap.docs.map(d=>norm(d.id,d.data()));S.loaded=true;
+    if(!snap.metadata||!snap.metadata.fromCache){clearTimeout(slowTimer);S.status="live";}
+    render();
+  },function(err){
+    clearTimeout(slowTimer);unsub=null;
+    if(err&&err.code==="permission-denied"){stopData();S.gate="denied";}
+    else{S.status="error";S.loaded=true;}
+    render();
+  });
+}
+function onUser(u){
+  if(!u){stopData();S.gate="signin";S.authMode="in";}
+  else if(!u.emailVerified){stopData();S.gate="verify";}
+  else{S.gate="ok";startData();}
+  render();
+}
+async function doAuth(){
+  const email=$("#aEmail").value.trim().toLowerCase(), pass=$("#aPass").value, up=S.authMode==="up", btn=$("#aSubmit");
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){gmsg(AUTH_MSG["auth/invalid-email"]);$("#aEmail").focus();return;}
+  if(!pass){gmsg(AUTH_MSG["auth/missing-password"]);$("#aPass").focus();return;}
+  if(up&&pass.length<8){gmsg(AUTH_MSG["auth/weak-password"]);$("#aPass").focus();return;}
+  btn.disabled=true;gmsg("");
+  try{
+    if(up){const c=await createUserWithEmailAndPassword(auth,email,pass);try{await sendEmailVerification(c.user);}catch(e){gmsg("Your account was created, but the confirmation email could not be sent. Select Send the email again.");}}
+    else await signInWithEmailAndPassword(auth,email,pass);
+  }catch(e){gmsg(authMsg(e));}
+  const b=$("#aSubmit");if(b)b.disabled=false;
+}
+async function doReset(){
+  const email=$("#aEmail").value.trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){gmsg("Enter your email address above first, then select Forgot password.");$("#aEmail").focus();return;}
+  try{await sendPasswordResetEmail(auth,email);gmsg("If an account exists for "+email+", a password reset email is on its way.",true);}
+  catch(e){gmsg(authMsg(e));}
+}
+async function verifyCheck(){
+  const u=auth.currentUser;if(!u)return;
+  try{await u.reload();
+    if(auth.currentUser&&auth.currentUser.emailVerified){await auth.currentUser.getIdToken(true);onUser(auth.currentUser);}
+    else gmsg("This address is not confirmed yet. Open the link in the email first, then select the button again.");
+  }catch(e){gmsg(authMsg(e));}
+}
+async function verifyResend(){
+  try{await sendEmailVerification(auth.currentUser);gmsg("Sent again. Check your inbox and your junk folder.",true);}
+  catch(e){gmsg(authMsg(e));}
+}
+async function retryAccess(){
+  const u=auth.currentUser;if(!u)return;
+  try{await u.getIdToken(true);S.gate="ok";startData();render();}catch(e){gmsg(authMsg(e));}
+}
+document.addEventListener("submit",function(e){if(e.target.id==="authForm"){e.preventDefault();doAuth();}});
+
+const configured=!!firebaseConfig.apiKey&&!/PASTE/i.test(firebaseConfig.apiKey)&&!/PASTE/i.test(firebaseConfig.projectId||"PASTE");
+if(!configured){S.gate="setup";render();}
+else{
+  try{
+    const app=initializeApp(firebaseConfig);
+    auth=getAuth(app);fdb=getFirestore(app);
+    /* Local testing only: open http://localhost:PORT/?emulator with the Firebase emulators running. */
+    if(location.hostname==="localhost"&&new URLSearchParams(location.search).has("emulator")){
+      connectAuthEmulator(auth,"http://127.0.0.1:9099",{disableWarnings:true});connectFirestoreEmulator(fdb,"127.0.0.1",8080);
+    }
+    render();
+    onAuthStateChanged(auth,onUser,function(){S.gate="signin";render();});
+  }catch(e){
+    S.gate="setup";render();
+    const g=$("#gate");const p=document.createElement("p");p.className="err";p.textContent="Firebase could not start with the configuration in this file ("+((e&&e.code)||(e&&e.message)||"unknown error")+"). Check that every value was pasted exactly.";g.appendChild(p);
+  }
+}
+})();
+</script>
+</body>
+</html>
